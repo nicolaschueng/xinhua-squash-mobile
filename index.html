@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#060b26"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>热血新华英 · 掌上壁球 2.2.8</title>
+<title>热血新华英 · 掌上壁球 2.2.9</title>
 <meta name="description" content="七名球员，五键热血对战。横屏操控，滑动瞄准，打出专属绝招！">
 <script>if(location.protocol.startsWith("http")&&new URLSearchParams(location.search).get("v")==="2.1")location.replace(new URL("v2.1/",location.href));</script>
 <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -207,7 +207,7 @@ h2{text-align:center;font-size:clamp(19px,5.8vh,29px);font-style:italic;letter-s
 <div id="reviewbar" hidden><input type="range" id="seek" min="0" step="1" aria-label="回放进度"><div class="options"><button id="rew">前一帧</button><button id="toggle">暂停</button><button id="fwd">后一帧</button><button id="rate">0.35×</button><button id="exit" class="primary">返回</button></div></div>
 </section>
 <section id="menu" hidden>
-<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.8</span><button id="audio">音效开</button></div>
+<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.9</span><button id="audio">音效开</button></div>
 <div id="duel">
  <button id="a0" class="contender" aria-label="选择我方球员"><div class="side"><em>我方</em><b></b><span></span></div><div class="hero"><img alt=""></div></button>
  <strong id="vs">VS</strong>
@@ -2055,7 +2055,10 @@ function effects(k,o){
  case 'push':impactAt(o,'push',1,0);pop(o,hot,13);break;
  case 'floor':if(o.skill>=0||o.load>.6)impactAt(o,'floor',o.load,o.skill);sfx('floor');break;
  case 'side':case 'front':case 'back':impactAt(o,k,o.serve&&k==='side'&&!o.bounce?.36+.28*o.load:o.load,o.skill);if(k==='front'&&(o.load>.88||o.skill>=0))sfx('boom');pop(o,ice,6);sfx('wall');break;
- case 'point':resetPad();beginFinish();stands(g.state!=='point');previous=recording;recording=[];sfx('point');break;
+ case 'point':
+  // Don't carry a last-second power shot's attenuation into the celebration.
+  bgm.duckUntil=0;
+  resetPad();beginFinish();stands(g.state!=='point');previous=recording;recording=[];sfx('point');break;
  case 'full':if(!o.n&&!g.o.watch){inform('能量已满 · 接球时点大招',gold,1);sfx('full')}break;
  case 'low':inform(g.o.arcade?'还需 '+(4-o)+' 次有效回球':'竞技模式已关闭技能',gold);break;
  case 'early':if(!keyHeld())inform('出拍偏早 · 可以按住',gold,.46);break
@@ -2154,9 +2157,8 @@ function stopMusic(reset=false){
 }
 function syncMusic(){
  const m=bgm,a=audioCtx;
- const finished=g?.state==='over'&&!review;
- if(stop||!musicLevel||document.hidden||m.away||!a||finished){
-  stopMusic(finished);return
+ if(stop||!musicLevel||document.hidden||m.away||!a){
+  stopMusic();return
  }
  if(!m.buffer){decodeMusic();return}
  const now=a.currentTime;
@@ -2166,7 +2168,8 @@ function syncMusic(){
   src.buffer=m.buffer;src.loop=true;src.loopStart=m.loopStart;src.loopEnd=m.loopStart+m.period;
   src.connect(m.bus);m.started=now;src.start(now,m.loopStart+m.offset)
  }
- const mix=(review||isResult()) ? .32 : now<m.duckUntil ? .48 : 1;
+ // Point, game and match celebrations keep the live music level.
+ const mix=review ? .32 : now<m.duckUntil ? .48 : 1;
  const target=(musicLevel===2 ? .30 : .14)*mix;
  if(m.target!==target){
   m.bus.gain.setTargetAtTime(target,now,target<m.target ? .018 : .09);
@@ -2701,7 +2704,8 @@ function bindTouch(){
  }
  function foreground(){
   refreshSurfaces();
-  if(!g&&!el('menu').hidden&&musicLevel&&!document.hidden)unlock()
+  const canResume=(!g&&!el('menu').hidden)||(isResult()&&!stop&&!review);
+  if(canResume&&musicLevel&&!document.hidden){unlock();syncMusic()}
  }
  window.addEventListener('pageshow',foreground);
  window.addEventListener('focus',foreground);
