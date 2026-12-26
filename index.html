@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#060b26"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>热血新华英 · 掌上壁球 2.2</title>
+<title>热血新华英 · 掌上壁球 2.2.1</title>
 <meta name="description" content="七名球员，五键热血对战。横屏操控，滑动瞄准，打出专属绝招！">
 <script>if(location.protocol.startsWith("http")&&new URLSearchParams(location.search).get("v")==="2.1")location.replace(new URL("v2.1/",location.href));</script>
 <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -39,7 +39,9 @@ button img,button>*{pointer-events:none}
 #select{background:linear-gradient(#152a59ee,#060d28);border-top:2px solid #5689e0;height:36%;width:100%;position:relative;padding:calc(var(--unit)*7) 3% calc(7*var(--unit));display:flex;flex-direction:column;align-items:center;justify-content:space-between}
 #picks{display:grid;grid-template-columns:repeat(7,1fr);gap:calc(8*var(--unit));height:41%;width:100%;max-width:calc(720*var(--unit))}
 .pick{position:relative;overflow:hidden;border:2px solid #425990;border-radius:5px;background:linear-gradient(120deg,var(--tint),#1f3474);min-width:0}
-.pick canvas,.head canvas{display:block;position:absolute;width:100%;height:100%;object-fit:contain;top:0;left:0;image-rendering:pixelated}
+.face-crop{display:block;position:absolute;overflow:hidden;inset:0}
+.face-crop img{display:block;position:absolute;left:50%;top:50%;height:auto;max-width:none;image-rendering:pixelated}
+.pick .face-crop{position:relative;margin:auto;height:100%;max-width:100%;aspect-ratio:16/11}
 .pick small{position:absolute;left:0;top:0;font-size:clamp(10px,calc(var(--unit)*11),13px);color:var(--ink);background:var(--c);padding:0 .4em;font-weight:1000;transform:skew(-7deg)}
 .pick.picked{border-color:var(--c);box-shadow:0 0 6px var(--c)}
 #detail{text-align:center;font-size:clamp(12px,calc(var(--unit)*14),19px);font-weight:600;color:#ebf5ff}
@@ -194,7 +196,7 @@ h2{text-align:center;font-size:clamp(19px,5.8vh,29px);font-style:italic;letter-s
 <div id="reviewbar" hidden><input type="range" id="seek" min="0" step="1" aria-label="回放进度"><div class="options"><button id="rew">前一帧</button><button id="toggle">暂停</button><button id="fwd">后一帧</button><button id="rate">0.35×</button><button id="exit" class="primary">返回</button></div></div>
 </section>
 <section id="menu" hidden>
-<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2</span><button id="audio">音效开</button></div>
+<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.1</span><button id="audio">音效开</button></div>
 <div id="duel">
  <button id="a0" class="contender" aria-label="选择我方球员"><div class="side"><em>我方</em><b></b><span></span></div><div class="hero"><img alt=""></div></button>
  <strong id="vs">VS</strong>
@@ -280,7 +282,27 @@ function fly(b,dt,notify){
 }
 function gameWinner(a,b,goal){return Math.max(a,b)>=goal&&Math.abs(a-b)>=2?(a>b?0:1):-1}
 // All intent coordinates are continuous. +x = court right, +y = towards the back glass.
-const zones={drive:[3.35,7.24,9.37],drop:[.42,1.16,2.88],lob:[5.85,8.59,9.43],boast:[.88,3.15,5.7],serve:[5.84,7.77,9.27]};
+const zones={drive:[3.35,7.24,9.37],drop:[.42,1.16,2.88],lob:[5.85,8.59,9.43],boast:[.88,3.15,9.10],serve:[5.84,7.77,9.27]};
+// A low attacking boast and a high, hard skid boast share the same two
+// wall contacts. In this model wall impulses change the normal component
+// only. From front-wall height h and vertical velocity w, flight to the
+// floor takes (w + sqrt(w²+2gh))/g. Use that range to plan the deeper shot;
+// launch() then accounts for the actual side angle and legal clearance.
+const BOAST_PACE=12.3,BOAST_LIMIT=22,FLIGHT_LIMIT=1.93,BEFORE_FRONT=.94;
+function boastWall(from,aimX,manual){
+ const cross=aimX>=MID?CW:0;
+ if(!manual)return CW-cross;
+ const wall=from.x<=MID?0:CW;
+ return wall===cross&&from.y>3.1&&Math.abs(from.x-wall)>1.35&&Math.abs(aimX-wall)<1.24?CW-wall:wall
+}
+function boastRange(from,power,pressure,rivalY){
+ const v=BOAST_PACE*(1+BOOST.boast*power);
+ const rise=.255-.06*pressure+clamp((4.7-rivalY)*.008,-.032,.032);
+ const toWall=from.y/v,up=rise*v;
+ const h=from.z+up*toWall-.5*G*toWall*toWall,w=up-G*toWall;
+ const time=(w+Math.sqrt(Math.max(0,w*w+2*G*h)))/G;
+ return v*REST*Math.max(0,time)
+}
 function shotTarget(p,opp,from,kind,spec,box,power,horizontal=0,vertical=0,cpu=false){
  const serv=kind==='serve',x=from.x,range=roster[p.id].reach;
  const stretch=clamp(Math.hypot(from.x-p.x,(from.y-p.y)*1.12)/range,0,1.2);
@@ -302,13 +324,35 @@ function shotTarget(p,opp,from,kind,spec,box,power,horizontal=0,vertical=0,cpu=f
  if(kind==='drive')d+=.9*pace-.59*pressure+clamp((5.1-rivalY)*.13,-.47,.66);
  if(kind==='lob')d+=.47*power-.29*pressure;
  if(kind==='drop')d+=.34*pressure+(p.id===3?-.32:0)-clamp((rivalY-5)*.085,-.21,.23);
- if(kind==='boast')d+=clamp((4.7-rivalY)*.36,-1.1,1.18)+power*.59-.32*pressure;
+ if(kind==='boast'){
+  // The natural attacking/skid line travels across the court after the
+  // first wall. Near the T either side works, so aim away from the rival.
+  if(!manual&&Math.abs(x-MID)>.65)a=x<MID?CW-margin:margin;
+  const short=mid+clamp((4.7-rivalY)*.36,-1.1,1.18)-.32*pressure;
+  const room=smooth(0,1,(from.y-.45)/3.8),drive=smooth(0,1,(power-.12)/.83);
+  const range=boastRange(from,power,pressure,rivalY);
+  const long=clamp(range,short,far);
+  d=lerp(short,long,drive*room*(1-.46*pressure));
+  // The player's explicit depth overrides automatic choices. A down-swipe
+  // opens the face; an up-swipe can still cut a full-power boast short.
+  if(manual){
+   far=lerp(6.35,far,power);
+   mid=lerp(mid,6.92,drive)
+  }
+ }
  if(serv){a=box?.75:CW-.75;d+=.65*power}
  const u=clamp(horizontal,-1,1),v=clamp(vertical,-1,1);
  if(manual){
   a=serv?(box?1.59:4.81)+u*1.29:MID+u*2.96;
   const neutral=mid;
   d=lerp(neutral,v<0?near:far,Math.abs(v))
+ }
+ if(kind==='boast'){
+  // Very close to the front wall the first side contact must occur quickly.
+  // Limit reachable depth instead of demanding an arbitrarily fast lateral strike.
+  const off=Math.max(.00001,Math.abs(boastWall(from,a,manual)-x));
+  const reach=BEFORE_FRONT*REST*from.y*(BOAST_LIMIT*FLIGHT_LIMIT/off-1);
+  far=Math.min(far,Math.max(near,reach))
  }
  d=clamp(d,near,far);
  if(spec===0&&!manual&&Math.hypot(p.x-opp.x,p.y-opp.y)<skills.counterRange){a=opp.x>=p.x?skills.counterMargin:CW-skills.counterMargin}
@@ -331,28 +375,30 @@ function launch(who,from,type,target,box,spec=-1,depth=0,load=0){
  const {x,y,z}=from;
  load=spec>=0?0:clamp(load,0,1);
  const direct=typeof target==='object';
- const aim=direct?target:shotTarget(who,{x:MID,y:SHORT,vx:0,vy:0},from,type,spec,box,0,target,depth,true);
+ const aim=direct?target:shotTarget(who,{x:MID,y:SHORT,vx:0,vy:0},from,type,spec,box,type==='boast'?load:0,target,depth,true);
  const wallFactor=spec===4?skills.fireWall:spec===5?skills.killWall:REST;
  const d=aim.y,travel=y+d/wallFactor,boost=1+BOOST[type]*load;
  const nominal=spec===4?skills.fireSpeed:spec===5?skills.killSpeed:spec===3?skills.dropSpeed:spec===6?skills.decoySpeed:spec===1?skills.cutSpeed:spec===2?skills.saveSpeed:
-  ({serve:12.6,drop:9.8,lob:9.0,boast:12.3,drive:roster[who.id].power})[type];
- let ratio=(aim.x-x)/travel,sideLoss=.84;
+  ({serve:12.6,drop:9.8,lob:9.0,boast:BOAST_PACE,drive:roster[who.id].power})[type];
+ let ratio=(aim.x-x)/travel,sideLoss=.84,minSideSpeed=0;
  if(type==='boast'){
   // Solve for the side contact before the front contact, including glancing cuts.
-  let wall=x<=MID?0:CW;
-  const cross=aim.x>=MID?CW:0;
-  // Keep the side dictated by approach & intent even as power changes.
-  if(wall===cross&&y>3.1&&Math.abs(x-wall)>1.35&&Math.abs(aim.x-wall)<1.24)wall=CW-wall;
+  const wall=boastWall(from,aim.x,aim.manual);
   const off=Math.max(.00001,Math.abs(wall-x)),to=Math.abs(aim.x-wall);
-  sideLoss=Math.min(.84,.94*to*y*REST/(off*d));
+  sideLoss=Math.min(.84,BEFORE_FRONT*to*y*REST/(off*d));
   ratio=(wall?1:-1)*(off+to/sideLoss)/travel;
+  // At longitudinal travel s the ball is z*(1-s/travel) + g*s*(travel-s)/(2*v²).
+  // Check the sloping side out-line at the actual collision, not just at the front.
+  const s=off/Math.abs(ratio),ceiling=limit(y-s)-.06;
+  minSideSpeed=Math.sqrt(.5*G*s*(travel-s)/Math.max(.001,ceiling-z*(1-s/travel)));
  }
  const atHeight=h=>Math.sqrt(.5*G*y*d/(wallFactor*Math.max(.001,h-z*d/(y*wallFactor+d))));
  const minHeight=type==='serve'?1.89:type==='lob'?Math.min(2.4,z*d/travel+.5*G*y*d/(wallFactor*((travel/2.15)**2))):spec===3?.515:spec===5?.55:type==='drop'?.535:.578;
- const minSpeed=Math.max(atHeight(3.94),travel/(type==='lob'?2.16:1.93));
- const topSpeed=Math.min(atHeight(minHeight),type==='boast'?22/Math.max(1,Math.abs(ratio)):Infinity);
+ const minSpeed=Math.max(minSideSpeed,atHeight(3.94),travel/(type==='lob'?2.16:FLIGHT_LIMIT));
+ const topSpeed=Math.min(atHeight(minHeight),type==='boast'?BOAST_LIMIT/Math.max(1,Math.abs(ratio)):Infinity);
  // Reserve clearance for charge. For very short or low contacts legality takes priority.
- const family=nominal/(1+Math.max(0,Math.abs(ratio)-.42)*.13);
+ // Preserve horizontal racket speed as the intended rebound angle changes.
+ const family=type==='boast'?nominal/Math.hypot(1,ratio):nominal/(1+Math.max(0,Math.abs(ratio)-.42)*.13);
  const ceiling=spec>=0?1:1+BOOST[type];
  const base=Math.max(minSpeed,Math.min(family,topSpeed/ceiling));
  const v=Math.min(atHeight(minHeight),Math.max(minSpeed,Math.min(base*boost,Math.max(topSpeed,minSpeed))));
@@ -843,9 +889,9 @@ class CourtGame{
   this.emit('point',n)
  }
 }
-if(typeof module!=='undefined')module.exports={touchQuality,miscue,shotTarget,GAME_RATE,WINDUP,TAP,BOOST,CourtGame,gameWinner,forecast,launch,createPlayer,fly,STEP,COST,validBox,inQuarter,roster}
+if(typeof module!=='undefined')module.exports={SHORT,touchQuality,miscue,shotTarget,GAME_RATE,WINDUP,TAP,BOOST,CourtGame,gameWinner,forecast,launch,createPlayer,fly,STEP,COST,validBox,inQuarter,roster}
 
-const cv=document.querySelector('canvas'),ctx=cv.getContext('2d');
+const cv=document.querySelector('canvas'),ctx=cv.getContext('2d',{alpha:false});
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const gold='#ffdf47',ice='#4cf3ff',hot='#ff6755',navy='#08112e',pale='#b4c9ef',white='#fff',colors=[ice,hot];
 let scene='menu',stop=false,help=false,focus=0,match=0,g=null,now=0,buttons=[],mouse=[-1,-1],sound=true;
@@ -1139,7 +1185,7 @@ function impactAt(b,kind,strength,skill=-1){
   freeze=Math.max(freeze,kind==='front'?.024:skill>=0?.064:.046)
 }
 function cameraImpact(){
- ctx.save();ctx.beginPath();ctx.rect(0,97,1280,618);ctx.clip();
+ ctx.beginPath();ctx.rect(0,97,1280,618);ctx.clip();
  if(!vivid||review||stop)return;
  const o=bursts.filter(m=>m.force>=.7&&['front','shot','push'].includes(m.kind)).pop();
  if(!o)return;
@@ -1346,7 +1392,11 @@ const reactionLandmarks=[
 const expressionCache=new Map();
 function reactionFace(id,won,phase){
  const key=id*8+(won?4:0)+phase;
- if(!expressionCache.has(key))expressionCache.set(key,expressionLayer(id,won,phase));
+ if(!expressionCache.has(key)){
+  const layer=expressionLayer(id,won,phase);
+  layer.addEventListener('contextlost',()=>{if(expressionCache.get(key)===layer)expressionCache.delete(key)},{once:true});
+  expressionCache.set(key,layer)
+ }
  ctx.drawImage(expressionCache.get(key),120,44)
 }
 function expressionLayer(id,won,phase){
@@ -1496,7 +1546,10 @@ function reactionStage(r,span){
  }
  path([[top-250,-12],[top+181,-12],[mid+175,261],[mid+227,247],[bot+222,729],[bot-155,730],[mid-171,363],[mid-216,380]],'#090f31','#feefb4',7);
  rect(-span,0,1280+2*span,11,'#060b20');rect(-span,654,1280+2*span,146,'#060b20');
- r.bg=canvas(cv.width,800);r.bg.getContext('2d').drawImage(cv,0,0)
+ const bg=canvas(cv.width,800),pen=bg.getContext('2d');
+ if(!pen)return;
+ pen.drawImage(cv,0,0);r.bg=bg;
+ bg.addEventListener('contextlost',()=>{if(r.bg===bg)r.bg=null},{once:true})
 }
 function reactionShot(r,t,i,span){
  const won=i===r.n,id=g.P[i].id,dir=i?1:-1,img=heroes[id];
@@ -1600,7 +1653,7 @@ function drawFinish(){
 const project=(x,y,z=0)=>{const f=1/(1-y*.044);return {x:640+(x-MID)*94*f,y:346+(y*21-z*53)*f,f}};
 function plane(a,c,k,w){path(a.map(q=>{const p=project(...q);return [p.x,p.y]}),c,k,w)}
 const floorMark=(x,y,X,Y,fill)=>plane([[x,y],[X,y],[X,Y],[x,Y]],fill);
-function stadium(){
+function paintStadium(){
  rect(0,0,1280,800,navy);ctx.drawImage(arena,0,0,1280,800);
  rect(0,0,1280,800,'#02093750');
  // Glass enclosure. Ruling lines are projected in metres.
@@ -1651,7 +1704,26 @@ function stadium(){
  label('S  Q  U  A  S  H',640,202,13,'#efedff','center',900,.13);ctx.restore();
  path([[112,706],[1168,706],[1175,715],[105,715]],'#132463','#7eeafa',2);
  rect(0,715,1280,85,gradient(715,800,'#101d46','#04081c'));
- const out=canvas(1280,800);out.getContext('2d').drawImage(cv,0,0);return out
+}
+// Retain the encoded court, not a second canvas whose backing store can be
+// discarded independently of the game loop by a mobile WebView.
+async function stadium(){
+ try{
+  paintStadium();
+  if(ctx.isContextLost?.()||ctx.getImageData(600,510,1,1).data[2]<80)return null;
+  const img=new Image();
+  return await new Promise(resolve=>{
+   img.onload=()=>resolve(img);img.onerror=()=>resolve(null);
+   img.src=cv.toDataURL('image/png')
+  })
+ }catch{return null}
+}
+function backdrop(){
+ if(stage?.complete&&stage.naturalWidth===1280&&stage.naturalHeight===800){
+  try{ctx.drawImage(stage,0,0);return}catch{stage=null}
+ }
+ // Decoding or snapshot failure must never leave a stale frame.
+ paintStadium()
 }
 function drawPlayer(p,alpha=1,offset=0){
  const foot=project(p.x,p.y),s=1.75*foot.f*[1.07,1.01,1,.99,1.02,.92,.97][p.id],scale=s;
@@ -1731,11 +1803,20 @@ function crosshair(hit){
 let endWidth=1280;
 function drawPlay(){
  layout();
- if(cv.width!==endWidth){cv.width=endWidth;ctx.imageSmoothingEnabled=false}
- const b=g.ball;
- ctx.drawImage(stage,0,0);
+ if(cv.width!==endWidth)cv.width=endWidth;
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.imageSmoothingEnabled=false;
+ ctx.clearRect(0,0,cv.width,cv.height);ctx.beginPath();
  if(isResult()){drawFinish();return}
- if(cameraImpact())ctx.drawImage(stage,0,0);
+ backdrop();
+ ctx.save();
+ try{
+  if(cameraImpact())backdrop();
+  drawRally()
+ }finally{ctx.restore()}
+}
+function drawRally(){
+ const b=g.ball;
  const live=g.state==='rally',ready=g.state==='ready'||g.state==='toss';
  if(ready){
   floorMark(g.box?0:MID,SHORT,g.box?MID:CW,CL,'#43e9fe24');
@@ -1769,7 +1850,6 @@ function drawPlay(){
   const t=g.time-o.start;ctx.globalAlpha=clamp(1-t/.33,0,1);
   rect(o.x+o.dx*t,o.y+o.dy*t+280*t*t,o.w,o.w,o.c)
  }
- ctx.globalAlpha=1;ctx.restore();
 }
 
 // Keep just the current and previous rally. Snapshots are value-only, with no engine callbacks.
@@ -1805,8 +1885,9 @@ function renderReview(dt){
  const r=review;if(r.running)r.idx+=dt*r.rate*60;
  if(r.idx>=r.frames.length-1){r.running=false;r.idx=r.frames.length-1}
  g=r.frames[Math.floor(r.idx)];trail=g.tail;bursts=g.flashes;sparks=g.particles;now=g.time;
- drawPlay();
- g=live;bursts=oldBursts;trail=oldTrail;sparks=oldSparks;now=clock
+ try{drawPlay()}finally{
+  g=live;bursts=oldBursts;trail=oldTrail;sparks=oldSparks;now=clock
+ }
 }
 
 let keys=new Set(),kinds={KeyJ:'drive',Space:'drive',KeyK:'drop',KeyI:'lob',KeyU:'boast',KeyL:'skill'};
@@ -1895,6 +1976,7 @@ function toggleAssist(){if(!g||g.o.watch)return;opts.assist=g.o.assist=!g.o.assi
 function aimAt(dir){if(!g)return;if(g.state==='ready')g.selectBox(dir<0?0:1);else aimDir=aimDir===dir?0:dir}
 function hit(k){if(!g||stop||g.o.watch||isResult())return;const h=read();g.request(k,h.aim,h.depth)}
 function runFrame(delta){
+ if(lostSurfaces.size)return;
  now+=delta;buttons=[];
  if(scene==='menu')return;
  else{
@@ -1960,12 +2042,13 @@ function layout(force=false){
  el('call').style.top=(top+Math.min(12,Math.max(6,unit*8)))+'px'
 }
 function faceTile(id,node,flip){
- const a=heroes[id],d=canvas(160,110),k=d.getContext('2d');
- k.imageSmoothingEnabled=false;
+ const a=heroes[id],d=document.createElement('i'),img=a.cloneNode(false);
+ d.className='face-crop';img.alt='';img.draggable=false;
  const x=[.60,.64,.596,.54,.55,.58,.57][id],y=[.17,.22,.20,.23,.206,.21,.178][id],s=160/(a.height*[.6,.47,.49,.57,.54,.48,.46][id]);
- k.translate(80,55);if(flip&&id!==3)k.scale(-1,1);
- k.drawImage(a,-a.width*x*s,-a.height*y*s,a.width*s,a.height*s);
- node.textContent='';node.append(d)
+ if(flip&&id!==3)d.style.transform='scaleX(-1)';
+ img.style.width=(100*a.width*s/160)+'%';
+ img.style.transform='translate('+(-100*x)+'%,'+(-100*y)+'%)';
+ d.append(img);node.textContent='';node.append(d)
 }
 function lineup(){
  const picks=el('picks');picks.textContent='';
@@ -2016,7 +2099,8 @@ function box(mode){
    ['击球','点按轻击，按住约 0.85 秒满蓄。进入击球范围自动出拍。'],
    ['瞄准','按住球路键向任意方向滑动。上滑打前场，下滑打后场，左右选线。松手短暂锁定，滑回中心自动选点。'],
    ['标记','青色是自动选点，金色准星是手动落点。发球限对角区，技能保留各自球路。'],
-   ['球路','长球压后场，小球放前场，高吊越过对手，侧墙先打侧壁。'],
+   ['球路','长球压后场，小球放前场，高吊越过对手。'],
+   ['侧墙','先打侧墙再碰前墙。轻点打短，站稳蓄力可打深。上滑压短，下滑打深。'],
    ['失误','小球和高吊要留出挥拍距离。贴身、勉强够球或脚下不稳时，小球可能打中下界板，高吊可能出界。'],
    ['大招','普通回球有效撞前墙 4 次，轮到你接球时点大招。'],
    ['得分','在第二次落地前回球。击球后先碰前墙有效区再落地。']
@@ -2120,7 +2204,24 @@ function release(id,cancel){
  if(touchHeld&&canPlay()&&g.state==='rally'&&!g.armed&&g.buf?.kind!=='skill')hit(touchHeld)
 }
 
+// Keep the current rally intact until the field and both sprite buffers are usable.
+const lostSurfaces=new Set();
+function refreshSurfaces(){
+ lastTick=0;
+ for(const c of lostSurfaces)if(c.getContext('2d')?.isContextLost?.()===false)lostSurfaces.delete(c);
+ if(result)result.bg=null;
+ expressionCache.clear();
+ if(g&&stop&&!lostSurfaces.size){runFrame(0);syncUI()}
+}
 function bindTouch(){
+ for(const c of [cv,...dolls]){
+  c.addEventListener('contextlost',()=>{lostSurfaces.add(c);lastTick=0});
+  c.addEventListener('contextrestored',()=>{
+   lostSurfaces.delete(c);refreshSurfaces()
+  })
+ }
+ window.addEventListener('pageshow',refreshSurfaces);
+ window.addEventListener('focus',refreshSurfaces);
  const pad=el('pad');
  const touch=(evt,fn)=>{evt.preventDefault();for(const p of evt.changedTouches)fn(p.identifier,p.target,p.clientX,p.clientY)};
  if(window.PointerEvent){
@@ -2146,12 +2247,12 @@ function bindTouch(){
   if(audioCtx&&audioCtx.state==='running')audioCtx.suspend().catch(()=>{})
  }
  window.addEventListener('pagehide',away);window.addEventListener('blur',away);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)away();lastTick=0});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)away();else refreshSurfaces()});
  const resize=()=>{
   const r=document.documentElement.clientHeight>document.documentElement.clientWidth;
   if(r===rotated&&layoutMode===root.clientWidth+'-'+root.clientHeight+lastScene)return;
   if((padID!==null||pressed.size)&&canPlay())box('pause');
-  layout(true)
+  layout(true);refreshSurfaces()
  };
  window.addEventListener('resize',resize);window.addEventListener('orientationchange',resize);
  window.visualViewport?.addEventListener('resize',resize);
@@ -2203,7 +2304,10 @@ function syncUI(){
   const x=vec.x??vec.aim??0,y=vec.y??vec.depth??0;
   const txt=(g.state==='toss'?'对角':x<-.18?'左':x>.18?'右':'')+(y<-.18?'前':y>.18?'后':'');
   const kind=g.state==='toss'?'发球':g.buf?.kind==='skill'?r.skill:shotNames[touchHeld||g.buf?.kind]||'击球';
-  line=kind+'  ·  '+((x||y)?(txt||'中路')+(pull?'瞄准':'锁定'):'自动选点');call.style.color=x||y?'#fff280':ice;
+  const target=kind===shotNames.boast?g.preview(read())?.aim:null;
+  const area=target?(target.x<MID-.25?'左':target.x>MID+.25?'右':'')+(target.y>=SHORT?'后场':'前场'):txt;
+  const aimText=(x||y)?(area||'中路')+(pull?'瞄准':'锁定'):target?'自动 · '+area:'自动选点';
+  line=kind+'  ·  '+aimText;call.style.color=x||y?'#fff280':ice;
  }
  if(incoming&&!g.o.watch&&!g.armed){
   const k=touchHeld||g.buf?.kind,q=g.warning(p,k||'drop');
@@ -2258,9 +2362,9 @@ function initMobile(){
   requestAnimationFrame(frame)
  }
  const media=sources.map(src=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=src}));
- Promise.all(media).then(images=>{
+ Promise.all(media).then(async images=>{
   arena=images[0];logo=images[1];heroes=images.slice(2);
-  ctx.imageSmoothingEnabled=false;stage=stadium();
+  ctx.imageSmoothingEnabled=false;stage=await stadium();
   root.style.setProperty('--scene','url("'+sources[0]+'")');
   el('brand').src=sources[1];show('load',false);lobby();requestAnimationFrame(frame)
  }).catch(err=>{console.error(err);show('load');write(el('load'),'球场加载失败，点此重试');el('load').onclick=()=>location.reload()})
