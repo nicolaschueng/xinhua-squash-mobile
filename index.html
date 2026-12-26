@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#060b26"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>热血新华英 · 掌上壁球 2.2.2</title>
+<title>热血新华英 · 掌上壁球 2.2.3</title>
 <meta name="description" content="七名球员，五键热血对战。横屏操控，滑动瞄准，打出专属绝招！">
 <script>if(location.protocol.startsWith("http")&&new URLSearchParams(location.search).get("v")==="2.1")location.replace(new URL("v2.1/",location.href));</script>
 <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -196,7 +196,7 @@ h2{text-align:center;font-size:clamp(19px,5.8vh,29px);font-style:italic;letter-s
 <div id="reviewbar" hidden><input type="range" id="seek" min="0" step="1" aria-label="回放进度"><div class="options"><button id="rew">前一帧</button><button id="toggle">暂停</button><button id="fwd">后一帧</button><button id="rate">0.35×</button><button id="exit" class="primary">返回</button></div></div>
 </section>
 <section id="menu" hidden>
-<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.2</span><button id="audio">音效开</button></div>
+<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.3</span><button id="audio">音效开</button></div>
 <div id="duel">
  <button id="a0" class="contender" aria-label="选择我方球员"><div class="side"><em>我方</em><b></b><span></span></div><div class="hero"><img alt=""></div></button>
  <strong id="vs">VS</strong>
@@ -217,7 +217,7 @@ const GAME_RATE=[.68,.83,1], WINDUP=.85, TAP=.055;
 const BOOST={drive:.52,drop:.22,lob:.20,boast:.38,serve:.14};
 const roster=[
  ['东子','重型坦克','铁背如山','震退对手，近身时自动反打另一侧。',4.55,18.4,1.27,'#ff3743',603],
- ['杨子','直腰巧打','疾风截','凌空拦截范围扩大，抢打中场空当。',5.65,15.7,1.29,'#22caff',571],
+ ['杨子','直腰巧打','疾风截','凌空截得更远、出球更快，落地后前冲。',5.65,15.7,1.29,'#22caff',571],
  ['博士','极速瞬移','无影闪','闪到接球点，一拍送回后场。',5.68,18.1,1.17,'#ffa121',572],
  ['泰王','花式小球','骚花小球','贴墙卸力，第一跳仍有机会救回。',4.97,16,1.21,'#ffd23b',636],
  ['浩子','全场强力','穿钢之力','火焰重击，撞墙后保留高速。',5.5,18.2,1.19,'#357dff',589],
@@ -227,7 +227,7 @@ const roster=[
 // 2.2 · approved tuning in metres, seconds, m/s and restitution ratios.
 const skills=Object.freeze({
  counterRange:2.76, counterMargin:1, stunTime:0.635, pushSide:6, pushBack:7.8,
- cutDepth:4.5, cutSpeed:13.4, cutBounce:0.46, volleyReach:0.19,
+ cutDepth:4.5, cutSpeed:13.4, cutVolleySpeed:14.0, cutCarry:.89, cutBounce:0.46, volleyReach:0.19,
  blinkDepth:3.8, saveDepth:7.9, saveSpeed:19.65,
  dropDepth:0.91, dropBounce:0.217, dropSpeed:8.9,
  fireSpeed:26.45, fireWall:0.85, fireBounce:0.415, fireMargin:0.92, fireDepth:9.16,
@@ -276,7 +276,9 @@ function fly(b,dt,notify){
    if(++b.bounce>1)return fail('二次落地',b.by);
    if(b.serve&&!inQuarter(b))return fail('发球落区错误',1-b.by);
    b.vz*=-(b.skill===3?skills.dropBounce:b.skill===5?skills.killBounce:b.skill===4?skills.fireBounce:b.skill===1?skills.cutBounce:.46);
-   b.vx*=.86;b.vy*=.86;event('floor')
+   // Simulate the cut's forward kick via less tangential loss, with no extra lift.
+   const carry=b.skill===1?skills.cutCarry:.86;
+   b.vx*=carry;b.vy*=carry;event('floor')
   }else break
  }
  return b
@@ -398,7 +400,9 @@ function launch(who,from,type,target,box,spec=-1,depth=0,load=0){
  const wallFactor=spec===4?skills.fireWall:spec===5?skills.killWall:REST;
  const d=aim.y,travel=y+d/wallFactor,boost=1+BOOST[type]*load;
  const bank=type==='serve'&&aim.serveWall!=null;
- const nominal=spec===4?skills.fireSpeed:spec===5?skills.killSpeed:spec===3?skills.dropSpeed:spec===6?skills.decoySpeed:spec===1?skills.cutSpeed:spec===2?skills.saveSpeed:
+ // Both the preview sample and the actual contact carry the incoming bounce count.
+ const cutPace=from.bounce===0?skills.cutVolleySpeed:skills.cutSpeed;
+ const nominal=spec===4?skills.fireSpeed:spec===5?skills.killSpeed:spec===3?skills.dropSpeed:spec===6?skills.decoySpeed:spec===1?cutPace:spec===2?skills.saveSpeed:
   ({serve:aim.servePace??12.6,drop:9.8,lob:9.0,boast:BOAST_PACE,drive:roster[who.id].power})[type];
  let ratio=(aim.x-x)/travel,sideLoss=SIDE_REST,minSideSpeed=0;
  if(bank){
@@ -687,7 +691,7 @@ class CourtGame{
  }
  strike(p,kind,aim,depth){
   const prev=this.ball,serv=kind==='serve',opp=this.P[1-p.n];
-  const from=serv?{x:p.x+p.side*.64,y:p.y-.26,z:1.14}:{x:prev.x,y:Math.max(.12,prev.y),z:Math.max(prev.z,.045)};
+  const from=serv?{x:p.x+p.side*.64,y:p.y-.26,z:1.14}:{x:prev.x,y:Math.max(.12,prev.y),z:Math.max(prev.z,.045),bounce:prev.bounce};
   let spec=-1;
   if(this.armed){
    const carry=Math.min(1,this.speed(p)/Math.max(.01,p.dist));
@@ -2004,7 +2008,9 @@ function effects(k,o){
   impactAt(o.from,'shot',o.load,o.spec);
   if(o.spec>=0||o.load>.72)sfx('slam');
   trail=[];pop(o.from,o.spec>=0?roster[o.spec].color:gold,o.spec>=0?24:8);sfx('shot');
-  if(g.ball.miscue){
+  if(o.spec===1&&o.volley){
+   inform(roster[o.spec].name+'  ◆  '+roster[o.spec].skill+' · 凌空',gold,1.08);announce.prio=true
+  }else if(g.ball.miscue){
    inform((o.p.n?'CPU':g.o.watch?'CPU 1':'1P')+' · '+shotNames[o.kind]+' · '+g.ball.miscue,hot,.86)
   }else if(o.spec<0&&o.load>.12){
    inform((o.p.n?'CPU':g.o.watch?'CPU 1':'1P')+'  ·  '+(o.load>=1?'满蓄': '蓄力')+shotNames[o.kind]+'  ×'+g.ball.boost.toFixed(2),o.load>=.70?gold:ice,.67)
