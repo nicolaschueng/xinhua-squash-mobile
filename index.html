@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#060b26"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>热血新华英 · 掌上壁球 2.2.4</title>
+<title>热血新华英 · 掌上壁球 2.2.5</title>
 <meta name="description" content="七名球员，五键热血对战。横屏操控，滑动瞄准，打出专属绝招！">
 <script>if(location.protocol.startsWith("http")&&new URLSearchParams(location.search).get("v")==="2.1")location.replace(new URL("v2.1/",location.href));</script>
 <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -196,7 +196,7 @@ h2{text-align:center;font-size:clamp(19px,5.8vh,29px);font-style:italic;letter-s
 <div id="reviewbar" hidden><input type="range" id="seek" min="0" step="1" aria-label="回放进度"><div class="options"><button id="rew">前一帧</button><button id="toggle">暂停</button><button id="fwd">后一帧</button><button id="rate">0.35×</button><button id="exit" class="primary">返回</button></div></div>
 </section>
 <section id="menu" hidden>
-<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.4</span><button id="audio">音效开</button></div>
+<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.5</span><button id="audio">音效开</button></div>
 <div id="duel">
  <button id="a0" class="contender" aria-label="选择我方球员"><div class="side"><em>我方</em><b></b><span></span></div><div class="hero"><img alt=""></div></button>
  <strong id="vs">VS</strong>
@@ -220,7 +220,7 @@ const roster=[
  ['杨子','直腰巧打','疾风截','凌空截击提速 50%，落地后接球保持原速。',5.65,15.7,1.29,'#22caff',571],
  ['博士','极速瞬移','无影闪','闪到接球点，一拍送回后场。',5.68,18.1,1.17,'#ffa121',572],
  ['泰王','花式小球','骚花小球','贴墙卸力，第一跳仍有机会救回。',4.97,16,1.21,'#ffd23b',636],
- ['浩子','全场强力','穿钢之力','火焰重击，撞墙后保留高速。',5.5,18.2,1.19,'#357dff',589],
+ ['浩子','全场强力','穿钢之力','火球提速 20%，对手回小球、高吊更易失误。',5.5,18.2,1.19,'#357dff',589],
  ['伊薇','敏捷灵动','低斜坠杀','斜线急坠，落地后贴地窜出。',5.86,15.3,1.18,'#13ddab',518],
  ['Kiki','机智多变','幻影调度','分身落短，真球飞向后场。',4.71,16.3,1.17,'#c295ff',555]
 ].map(([name,style,skill,desc,speed,power,reach,color,cut],id)=>({name,style,skill,desc,speed,power,reach,color,cut,id}));
@@ -230,7 +230,7 @@ const skills=Object.freeze({
  cutDepth:4.5, cutSpeed:13.4, cutVolleySpeed:14.0, cutVolleyRate:1.5, cutCarry:.89, cutBounce:0.46, volleyReach:0.19,
  blinkDepth:3.8, saveDepth:7.9, saveSpeed:19.65,
  dropDepth:0.91, dropBounce:0.217, dropSpeed:8.9,
- fireSpeed:26.45, fireWall:0.85, fireBounce:0.415, fireMargin:0.92, fireDepth:9.16,
+ fireSpeed:26.45, fireRate:1.2, fireRisk:1.5, fireWall:0.85, fireBounce:0.415, fireMargin:0.92, fireDepth:9.16,
  killSpeed:27.25, killDepth:7.65, killBounce:0.104, killWall:0.895,
  decoyLag:0.392, decoySpeed:16.65
 });
@@ -440,10 +440,10 @@ function launch(who,from,type,target,box,spec=-1,depth=0,load=0){
  const v=Math.min(atHeight(minHeight),Math.max(minSpeed,Math.min(base*boost,Math.max(topSpeed,minSpeed))));
  const time=travel/v,vz=.5*G*time-z/time;
  const ball={x,y,z,wallFactor,contactScale,vx:v*ratio,vy:-v,vz,load,boost:v/base,age:0,by:who.n,front:false,serve:type==='serve',box,bounce:0,type,skill:spec,charged:false,sideLoss,aim};
- // Apply the bonus after solving for the legal V2.2.3 shot, including low pickups.
- // Only the incoming ball's bounce count at contact decides this shot's rate.
- if(spec===1&&from.bounce===0){
-  const r=skills.cutVolleyRate;
+ // Accelerate the solved route once at launch. The fire shot retains its
+ // rate through all rebounds, while the cut only speeds up on a volley.
+ const r=spec===4?skills.fireRate:spec===1&&from.bounce===0?skills.cutVolleyRate:1;
+ if(r!==1){
   ball.flightRate=r;ball.vx*=r;ball.vy*=r;ball.vz*=r
  }
  return ball
@@ -479,7 +479,10 @@ function touchQuality(p,b,kind,spec=-1){
  for(const [label,w] of weights){if(w>max){issue=label;max=w}total+=w}
  const pressure=clamp(max+.30*(total-max),0,1.36);
  const risk=clamp((pressure-.20)/1.16,0,1);
- const odds=(kind==='drop'?.45:.395)*risk**1.45;
+ // Only the incoming fire shot applies pressure. No extra rolls or stacking
+ // on rebounds, and no random errors on a clean, balanced contact.
+ const base=(kind==='drop'?.45:.395)*risk**1.45;
+ const odds=b.skill===4?Math.min(1,base*skills.fireRisk):base;
  return {issue:odds?issue:'',odds}
 }
 // Only actual contact samples RNG. Preserve the player's horizontal line.
@@ -880,7 +883,7 @@ class CourtGame{
    if(s.z<.055||s.z>1.93)continue;
    const x=clamp(p.x+p.vx*t,.23,CW-.23),y=clamp(p.y+p.vy*t,.3,CL-.18);
    if(Math.hypot(s.x-x,(s.y-y)*(s.y>y?1.3:1.06))>roster[p.id].reach)continue;
-   const q=touchQuality({id:p.id,x,y,dist:p.dist,brake:p.brake},s,kind);
+   const q=touchQuality({id:p.id,x,y,dist:p.dist,brake:p.brake},{...s,skill:b.skill},kind);
    if(!best||q.odds<best.odds)best=q;
    if(best.odds<.09)break
   }
@@ -2020,6 +2023,8 @@ function effects(k,o){
   trail=[];pop(o.from,o.spec>=0?roster[o.spec].color:gold,o.spec>=0?24:8);sfx('shot');
   if(o.spec===1&&o.volley){
    inform(roster[o.spec].name+'  ◆  '+roster[o.spec].skill+' · 凌空 ×'+g.ball.flightRate,gold,1.08);announce.prio=true
+  }else if(o.spec===4){
+   inform(roster[o.spec].name+'  ◆  '+roster[o.spec].skill+' · 球速 ×'+g.ball.flightRate,gold,1.08);announce.prio=true
   }else if(g.ball.miscue){
    inform((o.p.n?'CPU':g.o.watch?'CPU 1':'1P')+' · '+shotNames[o.kind]+' · '+g.ball.miscue,hot,.86)
   }else if(o.spec<0&&o.load>.12){
@@ -2182,7 +2187,7 @@ function box(mode){
    ['标记','青色是自动选点，金色准星是手动落点。发球限对角区，技能保留各自球路。'],
    ['球路','长球压后场，小球放前场，高吊越过对手。'],
    ['侧墙','先打侧墙再碰前墙。轻点打短，站稳蓄力可打深。上滑压短，下滑打深。'],
-   ['失误','小球和高吊要留出挥拍距离。贴身、勉强够球或脚下不稳时，小球可能打中下界板，高吊可能出界。'],
+   ['失误','击球点不好时，小球可能打中下界板，高吊可能出界。接浩子的穿钢之力时，这两种回球的失误概率乘 1.5，弹墙后也一样。'],
    ['大招','普通回球有效撞前墙 4 次，轮到你接球时点大招。'],
    ['得分','在第二次落地前回球。击球后先碰前墙有效区再落地。']
   ]){let p=document.createElement('p');p.innerHTML='<b>'+a+'</b>'+b;content.append(p)}
@@ -2397,7 +2402,7 @@ function syncUI(){
   if(q&&q.odds>.09){
    if(k){
     line=shotNames[k]+' · '+q.issue+' · '+(k==='lob'?'易出界':'易打低');
-    call.style.color='#ffac70';hint='调整站位 · 长球更稳'
+    call.style.color='#ffac70';hint=g.ball.skill===4?'穿钢之力 · 失误风险 ×1.5':'调整站位 · 长球更稳'
    }
    else hint=q.issue+' · 长球更稳'
   }
