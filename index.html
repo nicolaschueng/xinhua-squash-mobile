@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#060b26"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>热血新华英 · 掌上壁球 2.2.3</title>
+<title>热血新华英 · 掌上壁球 2.2.4</title>
 <meta name="description" content="七名球员，五键热血对战。横屏操控，滑动瞄准，打出专属绝招！">
 <script>if(location.protocol.startsWith("http")&&new URLSearchParams(location.search).get("v")==="2.1")location.replace(new URL("v2.1/",location.href));</script>
 <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -196,7 +196,7 @@ h2{text-align:center;font-size:clamp(19px,5.8vh,29px);font-style:italic;letter-s
 <div id="reviewbar" hidden><input type="range" id="seek" min="0" step="1" aria-label="回放进度"><div class="options"><button id="rew">前一帧</button><button id="toggle">暂停</button><button id="fwd">后一帧</button><button id="rate">0.35×</button><button id="exit" class="primary">返回</button></div></div>
 </section>
 <section id="menu" hidden>
-<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.3</span><button id="audio">音效开</button></div>
+<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.4</span><button id="audio">音效开</button></div>
 <div id="duel">
  <button id="a0" class="contender" aria-label="选择我方球员"><div class="side"><em>我方</em><b></b><span></span></div><div class="hero"><img alt=""></div></button>
  <strong id="vs">VS</strong>
@@ -217,7 +217,7 @@ const GAME_RATE=[.68,.83,1], WINDUP=.85, TAP=.055;
 const BOOST={drive:.52,drop:.22,lob:.20,boast:.38,serve:.14};
 const roster=[
  ['东子','重型坦克','铁背如山','震退对手，近身时自动反打另一侧。',4.55,18.4,1.27,'#ff3743',603],
- ['杨子','直腰巧打','疾风截','凌空截得更远、出球更快，落地后前冲。',5.65,15.7,1.29,'#22caff',571],
+ ['杨子','直腰巧打','疾风截','凌空截击提速 50%，落地后接球保持原速。',5.65,15.7,1.29,'#22caff',571],
  ['博士','极速瞬移','无影闪','闪到接球点，一拍送回后场。',5.68,18.1,1.17,'#ffa121',572],
  ['泰王','花式小球','骚花小球','贴墙卸力，第一跳仍有机会救回。',4.97,16,1.21,'#ffd23b',636],
  ['浩子','全场强力','穿钢之力','火焰重击，撞墙后保留高速。',5.5,18.2,1.19,'#357dff',589],
@@ -227,7 +227,7 @@ const roster=[
 // 2.2 · approved tuning in metres, seconds, m/s and restitution ratios.
 const skills=Object.freeze({
  counterRange:2.76, counterMargin:1, stunTime:0.635, pushSide:6, pushBack:7.8,
- cutDepth:4.5, cutSpeed:13.4, cutVolleySpeed:14.0, cutCarry:.89, cutBounce:0.46, volleyReach:0.19,
+ cutDepth:4.5, cutSpeed:13.4, cutVolleySpeed:14.0, cutVolleyRate:1.5, cutCarry:.89, cutBounce:0.46, volleyReach:0.19,
  blinkDepth:3.8, saveDepth:7.9, saveSpeed:19.65,
  dropDepth:0.91, dropBounce:0.217, dropSpeed:8.9,
  fireSpeed:26.45, fireWall:0.85, fireBounce:0.415, fireMargin:0.92, fireDepth:9.16,
@@ -245,14 +245,17 @@ function inQuarter(b){
 }
 // Integrate parabolic motion to the exact next collision; a 120 Hz step can contain multiple contacts.
 function fly(b,dt,notify){
+ // Traverse the original curve at r times its speed: v scales by r, acceleration by r².
+ // Keep dt and age in match time for both players and the trajectory forecast.
+ const gravity=b.flightRate?G*b.flightRate*b.flightRate:G;
  const event=k=>{if(notify)notify(k,b)};
  const fail=(reason,p)=>{b.end=reason;b.winner=p;return b};
  for(let n=0;dt>1e-8 && n<8 && !b.end;n++){
   const tx=b.vx>0?(CW-b.x)/b.vx:b.vx<0?-b.x/b.vx:Infinity;
   const ty=b.vy>0?(CL-b.y)/b.vy:b.vy<0?-b.y/b.vy:Infinity;
-  const tz=(b.vz+Math.sqrt(Math.max(0,b.vz*b.vz+2*G*b.z)))/G;
+  const tz=(b.vz+Math.sqrt(Math.max(0,b.vz*b.vz+2*gravity*b.z)))/gravity;
   const t=Math.max(0,Math.min(dt,tx,ty,tz));
-  b.x+=b.vx*t;b.y+=b.vy*t;b.z+=(b.vz-.5*G*t)*t;b.vz-=G*t;dt-=t;b.age+=t;
+  b.x+=b.vx*t;b.y+=b.vy*t;b.z+=(b.vz-.5*gravity*t)*t;b.vz-=gravity*t;dt-=t;b.age+=t;
   if(t===tx){
    b.x=b.vx>0?CW:0;
    if(b.serve&&!b.front)return fail('发球先碰侧墙',1-b.by);
@@ -436,7 +439,14 @@ function launch(who,from,type,target,box,spec=-1,depth=0,load=0){
  const base=Math.max(minSpeed,Math.min(family*contactScale,topSpeed/ceiling));
  const v=Math.min(atHeight(minHeight),Math.max(minSpeed,Math.min(base*boost,Math.max(topSpeed,minSpeed))));
  const time=travel/v,vz=.5*G*time-z/time;
- return {x,y,z,wallFactor,contactScale,vx:v*ratio,vy:-v,vz,load,boost:v/base,age:0,by:who.n,front:false,serve:type==='serve',box,bounce:0,type,skill:spec,charged:false,sideLoss,aim}
+ const ball={x,y,z,wallFactor,contactScale,vx:v*ratio,vy:-v,vz,load,boost:v/base,age:0,by:who.n,front:false,serve:type==='serve',box,bounce:0,type,skill:spec,charged:false,sideLoss,aim};
+ // Apply the bonus after solving for the legal V2.2.3 shot, including low pickups.
+ // Only the incoming ball's bounce count at contact decides this shot's rate.
+ if(spec===1&&from.bounce===0){
+  const r=skills.cutVolleyRate;
+  ball.flightRate=r;ball.vx*=r;ball.vy*=r;ball.vz*=r
+ }
+ return ball
 }
 // A high ball, a tight angle against the side or little backswing near the
 // rear glass can all take pace off a return. It is still legal to volley.
@@ -2009,7 +2019,7 @@ function effects(k,o){
   if(o.spec>=0||o.load>.72)sfx('slam');
   trail=[];pop(o.from,o.spec>=0?roster[o.spec].color:gold,o.spec>=0?24:8);sfx('shot');
   if(o.spec===1&&o.volley){
-   inform(roster[o.spec].name+'  ◆  '+roster[o.spec].skill+' · 凌空',gold,1.08);announce.prio=true
+   inform(roster[o.spec].name+'  ◆  '+roster[o.spec].skill+' · 凌空 ×'+g.ball.flightRate,gold,1.08);announce.prio=true
   }else if(g.ball.miscue){
    inform((o.p.n?'CPU':g.o.watch?'CPU 1':'1P')+' · '+shotNames[o.kind]+' · '+g.ball.miscue,hot,.86)
   }else if(o.spec<0&&o.load>.12){
