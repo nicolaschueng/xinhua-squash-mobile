@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#060b26"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>热血新华英 · 掌上壁球 2.2.1</title>
+<title>热血新华英 · 掌上壁球 2.2.2</title>
 <meta name="description" content="七名球员，五键热血对战。横屏操控，滑动瞄准，打出专属绝招！">
 <script>if(location.protocol.startsWith("http")&&new URLSearchParams(location.search).get("v")==="2.1")location.replace(new URL("v2.1/",location.href));</script>
 <style>*{margin:0;padding:0;box-sizing:border-box;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -196,7 +196,7 @@ h2{text-align:center;font-size:clamp(19px,5.8vh,29px);font-style:italic;letter-s
 <div id="reviewbar" hidden><input type="range" id="seek" min="0" step="1" aria-label="回放进度"><div class="options"><button id="rew">前一帧</button><button id="toggle">暂停</button><button id="fwd">后一帧</button><button id="rate">0.35×</button><button id="exit" class="primary">返回</button></div></div>
 </section>
 <section id="menu" hidden>
-<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.1</span><button id="audio">音效开</button></div>
+<div id="mast"><button id="how">玩法</button><img id="brand" alt="热血新华英"><span id="version">V2.2.2</span><button id="audio">音效开</button></div>
 <div id="duel">
  <button id="a0" class="contender" aria-label="选择我方球员"><div class="side"><em>我方</em><b></b><span></span></div><div class="hero"><img alt=""></div></button>
  <strong id="vs">VS</strong>
@@ -235,6 +235,7 @@ const skills=Object.freeze({
  decoyLag:0.392, decoySpeed:16.65
 });
 const shotNames={drive:'长球',drop:'小球',lob:'高吊',boast:'侧墙球',serve:'发球',skill:'必杀'};
+const SIDE_REST=.84;
 const limit=y=>FRONT+(BACK-FRONT)*y/CL;
 function validBox(x,y,side){
  return (side===0?x>.06 && x<1.54:x>CW-1.54 && x<CW-.06)&&y>5.55&&y<7.03
@@ -256,7 +257,7 @@ function fly(b,dt,notify){
    b.x=b.vx>0?CW:0;
    if(b.serve&&!b.front)return fail('发球先碰侧墙',1-b.by);
    if(b.z>=limit(b.y))return fail('侧墙出界',1-b.by);
-   b.vx*=-(b.front?.84:(b.sideLoss??.84));event('side')
+   b.vx*=-(b.front?SIDE_REST:(b.sideLoss??SIDE_REST));event('side')
   }else if(t===ty){
    if(b.vy<0){
     b.y=0;
@@ -282,7 +283,7 @@ function fly(b,dt,notify){
 }
 function gameWinner(a,b,goal){return Math.max(a,b)>=goal&&Math.abs(a-b)>=2?(a>b?0:1):-1}
 // All intent coordinates are continuous. +x = court right, +y = towards the back glass.
-const zones={drive:[3.35,7.24,9.37],drop:[.42,1.16,2.88],lob:[5.85,8.59,9.43],boast:[.88,3.15,9.10],serve:[5.84,7.77,9.27]};
+const zones={drive:[3.35,7.24,9.37],drop:[.42,1.16,2.88],lob:[5.85,8.59,9.43],boast:[.88,3.15,9.10],serve:[5.84,8.65,9.27]};
 // A low attacking boast and a high, hard skid boast share the same two
 // wall contacts. In this model wall impulses change the normal component
 // only. From front-wall height h and vertical velocity w, flight to the
@@ -303,8 +304,27 @@ function boastRange(from,power,pressure,rivalY){
  const time=(w+Math.sqrt(Math.max(0,w*w+2*G*h)))/G;
  return v*REST*Math.max(0,time)
 }
+// A serve must reach the front before either side. Aim beyond the opposite
+// wall in an unfolded court, then fold the remaining distance back with the
+// lateral restitution. The reticle is the real first bounce, not the wall.
+function serveTarget(from,box,power,horizontal,vertical){
+ const sign=box?-1:1,wall=box?0:CW;
+ const u=clamp(sign*horizontal,-1,1),v=clamp(vertical,-1,1);
+ const [near,mid,far]=zones.serve;
+ const d=lerp(mid+.50*power,v<0?near:far,Math.abs(v));
+ // Meet the side near the service box. Short serves catch it further up.
+ const sideY=Math.min(d-.94,6.30+.24*power+.20*v-(.30+.24*power)*Math.max(0,u));
+ const width=Math.abs(wall-from.x);
+ const beyond=width*(d-sideY)/(from.y*REST+sideY);
+ // Pull inward for a body serve. Outward opens the angle to reach the wall earlier.
+ const extra=lerp(beyond,-2.90,Math.max(0,-u));
+ const bank=extra>.001;
+ const x=wall-sign*(bank?extra*SIDE_REST:Math.max(.001,-extra));
+ return {x,y:d,manual:!!(u||v),pressure:0,serveWall:bank?wall:null,servePace:smooth(10.6,12.6,-u)}
+}
 function shotTarget(p,opp,from,kind,spec,box,power,horizontal=0,vertical=0,cpu=false){
- const serv=kind==='serve',x=from.x,range=roster[p.id].reach;
+ if(kind==='serve')return serveTarget(from,box,power,horizontal,vertical);
+ const x=from.x,range=roster[p.id].reach;
  const stretch=clamp(Math.hypot(from.x-p.x,(from.y-p.y)*1.12)/range,0,1.2);
  const pace=clamp((roster[p.id].power*(1+BOOST[kind]*power)-14)/12,0,1.2);
  const pressure=clamp((stretch-.53)*1.32+(.61-from.z)*.55+Math.max(0,p.dist-3)*.05,0,1);
@@ -340,10 +360,9 @@ function shotTarget(p,opp,from,kind,spec,box,power,horizontal=0,vertical=0,cpu=f
    mid=lerp(mid,6.92,drive)
   }
  }
- if(serv){a=box?.75:CW-.75;d+=.65*power}
  const u=clamp(horizontal,-1,1),v=clamp(vertical,-1,1);
  if(manual){
-  a=serv?(box?1.59:4.81)+u*1.29:MID+u*2.96;
+  a=MID+u*2.96;
   const neutral=mid;
   d=lerp(neutral,v<0?near:far,Math.abs(v))
  }
@@ -375,17 +394,26 @@ function launch(who,from,type,target,box,spec=-1,depth=0,load=0){
  const {x,y,z}=from;
  load=spec>=0?0:clamp(load,0,1);
  const direct=typeof target==='object';
- const aim=direct?target:shotTarget(who,{x:MID,y:SHORT,vx:0,vy:0},from,type,spec,box,type==='boast'?load:0,target,depth,true);
+ const aim=direct?target:shotTarget(who,{x:MID,y:SHORT,vx:0,vy:0},from,type,spec,box,type==='boast'||type==='serve'?load:0,target,depth,true);
  const wallFactor=spec===4?skills.fireWall:spec===5?skills.killWall:REST;
  const d=aim.y,travel=y+d/wallFactor,boost=1+BOOST[type]*load;
+ const bank=type==='serve'&&aim.serveWall!=null;
  const nominal=spec===4?skills.fireSpeed:spec===5?skills.killSpeed:spec===3?skills.dropSpeed:spec===6?skills.decoySpeed:spec===1?skills.cutSpeed:spec===2?skills.saveSpeed:
-  ({serve:12.6,drop:9.8,lob:9.0,boast:BOAST_PACE,drive:roster[who.id].power})[type];
- let ratio=(aim.x-x)/travel,sideLoss=.84,minSideSpeed=0;
+  ({serve:aim.servePace??12.6,drop:9.8,lob:9.0,boast:BOAST_PACE,drive:roster[who.id].power})[type];
+ let ratio=(aim.x-x)/travel,sideLoss=SIDE_REST,minSideSpeed=0;
+ if(bank){
+  const wall=aim.serveWall;
+  ratio=(wall-x+(wall-aim.x)/SIDE_REST)/travel;
+  const s=(wall-x)/ratio,wallY=(s-y)*wallFactor;
+  // With the front rebound accounted for, stay below the sloping side out-line.
+  const height=limit(wallY)-.055-z*(1-s/travel);
+  minSideSpeed=Math.sqrt(.5*G*s*(travel-s)/Math.max(.001,height))
+ }
  if(type==='boast'){
   // Solve for the side contact before the front contact, including glancing cuts.
   const wall=boastWall(from,aim.x,aim.manual);
   const off=Math.max(.00001,Math.abs(wall-x)),to=Math.abs(aim.x-wall);
-  sideLoss=Math.min(.84,BEFORE_FRONT*to*y*REST/(off*d));
+  sideLoss=Math.min(SIDE_REST,BEFORE_FRONT*to*y*REST/(off*d));
   ratio=(wall?1:-1)*(off+to/sideLoss)/travel;
   // At longitudinal travel s the ball is z*(1-s/travel) + g*s*(travel-s)/(2*v²).
   // Check the sloping side out-line at the actual collision, not just at the front.
@@ -398,12 +426,22 @@ function launch(who,from,type,target,box,spec=-1,depth=0,load=0){
  const topSpeed=Math.min(atHeight(minHeight),type==='boast'?BOAST_LIMIT/Math.max(1,Math.abs(ratio)):Infinity);
  // Reserve clearance for charge. For very short or low contacts legality takes priority.
  // Preserve horizontal racket speed as the intended rebound angle changes.
+ const contactScale=aim.contactScale??1;
  const family=type==='boast'?nominal/Math.hypot(1,ratio):nominal/(1+Math.max(0,Math.abs(ratio)-.42)*.13);
  const ceiling=spec>=0?1:1+BOOST[type];
- const base=Math.max(minSpeed,Math.min(family,topSpeed/ceiling));
+ const base=Math.max(minSpeed,Math.min(family*contactScale,topSpeed/ceiling));
  const v=Math.min(atHeight(minHeight),Math.max(minSpeed,Math.min(base*boost,Math.max(topSpeed,minSpeed))));
  const time=travel/v,vz=.5*G*time-z/time;
- return {x,y,z,wallFactor,vx:v*ratio,vy:-v,vz,load,boost:v/base,age:0,by:who.n,front:false,serve:type==='serve',box,bounce:0,type,skill:spec,charged:false,sideLoss,aim}
+ return {x,y,z,wallFactor,contactScale,vx:v*ratio,vy:-v,vz,load,boost:v/base,age:0,by:who.n,front:false,serve:type==='serve',box,bounce:0,type,skill:spec,charged:false,sideLoss,aim}
+}
+// A high ball, a tight angle against the side or little backswing near the
+// rear glass can all take pace off a return. It is still legal to volley.
+function serveStrain(q){
+ const gap=Math.min(q.x,CW-q.x);
+ const tight=smooth(1,0,(gap-.10)/.80);
+ const high=smooth(0,1,(q.z-1.10)/.76);
+ const deep=smooth(0,1,(q.y-7.65)/1.85);
+ return clamp(.85*tight+.50*high+.48*deep,0,1)
 }
 // Score the geometry at the instant the strings meet the ball. Quality has a
 // broad safe band: a balanced, waist-high contact never rolls the dice.
@@ -535,6 +573,12 @@ class CourtGame{
  begin(chargeServe=false){
   if(this.state!=='ready')return;
   this.chargingServe=chargeServe&&!this.server&&!this.o.watch;
+  if(this.auto(this.P[this.server])){
+   // Keep most CPU serves high and wide, with the occasional inside variation.
+   const choice=this.rng(),sign=this.box?-1:1;
+   this.serveAim={aim:sign*(choice<.13?-.79:choice<.45?.78:0),depth:choice>.73?.76:0,
+    load:this.rng()*[.52,.78,1][this.o.level]}
+  }
   this.state='toss';this.timer=0
  }
  clearLoad(p){p.load=0;p.press=0;p.loading=null}
@@ -600,6 +644,10 @@ class CourtGame{
  // Use the same intent, geometry and launch model for the on-court reticle and the live strike.
  planShot(p,from,kind,spec,load,aim,depth){
   const target=shotTarget(p,this.P[1-p.n],from,kind,spec,this.box,load,aim||0,depth||0,this.auto(p));
+  if(this.ball?.serve&&kind!=='serve'&&spec<0){
+   const risk=clamp(serveStrain(from)*(1+.38*(this.ball.load||0)),0,1);
+   target.contactScale=1-risk*(kind==='drive'?.32:kind==='boast'?.20:.10)
+  }
   return launch(p,from,kind,target,this.box,spec,depth,load)
  }
  preview(key){
@@ -634,6 +682,7 @@ class CourtGame{
 
  serve(){
   const p=this.P[this.server];if(!validBox(p.x,p.y,this.box)){this.point(1-p.n,'脚误');return}
+  if(this.auto(p))p.load=this.serveAim?.load||0;
   this.state='rally';this.strike(p,'serve',this.serveAim?.aim||0,this.serveAim?.depth||0)
  }
  strike(p,kind,aim,depth){
@@ -700,7 +749,14 @@ class CourtGame{
    const eta=Math.hypot(x-p.x,y-p.y)/this.speed(p)+Math.max(p.stun,replan?0:lag)+.087+(replan?b.age:0);
    let c=3.4*Math.max(0,eta-a.t)+Math.abs(a.z-.83)*.1+a.t*.42;
    if(a.y<1.16&&b.type!=='drop')c+=.6;
-   if(a.y<4.8&&b.serve)c+=.75;
+   if(b.serve){
+    if(a.y<4.8)c+=.75;
+    // Some receivers play early, others wait for room after the rebound.
+    const early=p.id===1||p.id===2||p.id===4;
+    const patient=cpu&&(this.cpuType.kind==='drop'||this.cpuType.kind==='lob'||!early&&this.cpuType.kind==='boast');
+    c+=serveStrain(a)*.21+.24*smooth(1,0,(a.z-.10)/.40);
+    if(!a.bounce)c+=(patient?.26:early?.015:.065)*smooth(0,1,(a.y-4.6)/1.1)
+   }
    if(a.bounce===0&&a.z>1.37)c+=.1;
    if(c<best){best=c;spot={x,y,t:a.t,z:a.z,raw:a}}
   }
@@ -870,6 +926,9 @@ class CourtGame{
    kind='drive';aim=cpu?this.cpuType.aim:key.steering?key.aim:this.buf?.aim||key.aim;depth=cpu?0:key.steering?key.depth:this.buf?.depth||key.depth;
   }else if(cpu){
    if(b.age<this.cpuLag||b.age<this.intercept.t-.06&&b.z>1.42)return;
+   // Time the swing for the selected contact instead of always taking the
+   // very first millimetre of reach. No side-wall or bounce requirement.
+   if(b.serve&&!this.cpuSpecial&&this.intercept.raw&&b.age<this.intercept.t-.022)return;
    kind=this.cpuSpecial&&p.charge===COST?'skill':this.cpuType.kind;aim=this.cpuType.aim
   }else{
    const r=this.buf||(key.held?{kind:key.held}:null);
@@ -1772,16 +1831,21 @@ function drawTarget(){
  const sim={...b};
  for(let n=0;n<45&&!sim.bounce&&!sim.end;n++){
   fly(sim,.077,(k,o)=>{
-   if(k==='side'||k==='front'){const mark=project(o.x,o.y,o.z);walls.push(mark);route.push(mark)}
+   if(k==='side'||k==='front'){const mark=project(o.x,o.y,o.z);mark.side=k==='side';walls.push(mark);route.push(mark)}
   });
   if(!sim.bounce)route.push(project(sim.x,sim.y,sim.z))
  }
  route.push(P);
- ctx.save();ctx.lineCap='round';ctx.globalAlpha=t.manual?.83:.58;
+ ctx.save();ctx.lineCap='round';ctx.globalAlpha=b.serve?.93:t.manual?.83:.58;
  ctx.setLineDash([7,13]);ctx.lineDashOffset=-g.time*51;
  const points=route.map(o=>[o.x,o.y]);
  path(points,null,'#061735',5,false);path(points,null,main,3.2,false);ctx.setLineDash([]);
- for(const q of walls){ring(q.x,q.y,7,7,'#051035');ring(q.x,q.y,5,5,main,3)}
+ for(const q of walls){
+  if(b.serve&&q.side){
+   ring(q.x,q.y,15,15,'#081331',5);ring(q.x,q.y,15,15,main,3.4);
+   ring(q.x,q.y,7,7,'#081331');ring(q.x,q.y,4,4,white)
+  }else{ring(q.x,q.y,7,7,'#051035');ring(q.x,q.y,5,5,main,3)}
+ }
  ctx.restore();
  return {P,f,main,manual:t.manual}
 }
@@ -1951,7 +2015,7 @@ function effects(k,o){
  case 'special':impactAt(o,'special',1,o.id);inform(roster[o.id].name+'  ◆  '+roster[o.id].skill,gold,1.08);announce.prio=true;sfx('special');pop(o,roster[o.id].color,23);break;
  case 'push':impactAt(o,'push',1,0);pop(o,hot,13);break;
  case 'floor':if(o.skill>=0||o.load>.6)impactAt(o,'floor',o.load,o.skill);sfx('floor');break;
- case 'side':case 'front':case 'back':impactAt(o,k,o.load,o.skill);if(k==='front'&&(o.load>.88||o.skill>=0))sfx('boom');pop(o,ice,6);sfx('wall');break;
+ case 'side':case 'front':case 'back':impactAt(o,k,o.serve&&k==='side'&&!o.bounce?.36+.28*o.load:o.load,o.skill);if(k==='front'&&(o.load>.88||o.skill>=0))sfx('boom');pop(o,ice,6);sfx('wall');break;
  case 'point':resetPad();beginFinish();stands(g.state!=='point');previous=recording;recording=[];sfx('point');break;
  case 'full':if(!o.n&&!g.o.watch){inform('能量已满 · 接球时点大招',gold,1);sfx('full')}break;
  case 'low':inform(g.o.arcade?'还需 '+(4-o)+' 次有效回球':'竞技模式已关闭技能',gold);break;
@@ -2095,7 +2159,8 @@ function box(mode){
   write(el('title'),'横屏双手操作');
   for(const [a,b] of [
    ['移动','左摇杆只管跑位。轻推垫步，推到底冲刺，发球前左右换区。'],
-   ['发球','点长球开始，按住可蓄力发球。电脑发球时点长球准备。'],
+   ['发球','点长球开局，长按蓄力。默认先打前墙，再碰对侧墙。电脑发球时点长球准备。'],
+   ['变线','向接发区外侧滑动，提早碰墙。向发球区一侧拉可改直发。上滑发浅，下滑发深。'],
    ['击球','点按轻击，按住约 0.85 秒满蓄。进入击球范围自动出拍。'],
    ['瞄准','按住球路键向任意方向滑动。上滑打前场，下滑打后场，左右选线。松手短暂锁定，滑回中心自动选点。'],
    ['标记','青色是自动选点，金色准星是手动落点。发球限对角区，技能保留各自球路。'],
@@ -2288,7 +2353,7 @@ function syncUI(){
  const incoming=g.state==='rally'&&g.receiving===0;
  if(g.state==='ready'){
   line=g.o.watch?'开局准备':g.server?'点长球，准备接发球':(g.box?'右区':'左区')+' · 按长球发球';
-  hint=g.o.watch?'':g.choose&&!g.server?'点长球发球 · 按住滑动瞄准':'左手移动 · 右手击球'
+  hint=g.o.watch?'':g.choose&&!g.server?'默认碰'+(g.box?'左':'右')+'侧墙 · 按住滑动变线':'左手移动 · 右手击球'
  }else if(g.state==='toss'){
   line=g.chargingServe?'蓄力发球':g.server?'准备接球':'发球'
  }else if(incoming&&!g.o.watch){
@@ -2302,12 +2367,14 @@ function syncUI(){
  if(predicted&&!g.o.watch&&!g.armed&&!(announce.ui&&g.time<announce.exp)){
   const vec=pull||((g.state==='toss'?g.serveAim:g.buf)||{});
   const x=vec.x??vec.aim??0,y=vec.y??vec.depth??0;
-  const txt=(g.state==='toss'?'对角':x<-.18?'左':x>.18?'右':'')+(y<-.18?'前':y>.18?'后':'');
+  const txt=(x<-.18?'左':x>.18?'右':'')+(y<-.18?'前':y>.18?'后':'');
   const kind=g.state==='toss'?'发球':g.buf?.kind==='skill'?r.skill:shotNames[touchHeld||g.buf?.kind]||'击球';
-  const target=kind===shotNames.boast?g.preview(read())?.aim:null;
+  const serve=g.state==='toss';
+  const target=serve||kind===shotNames.boast?g.preview(read())?.aim:null;
   const area=target?(target.x<MID-.25?'左':target.x>MID+.25?'右':'')+(target.y>=SHORT?'后场':'前场'):txt;
   const aimText=(x||y)?(area||'中路')+(pull?'瞄准':'锁定'):target?'自动 · '+area:'自动选点';
-  line=kind+'  ·  '+aimText;call.style.color=x||y?'#fff280':ice;
+  line=serve&&target?target.serveWall!=null?'发球 · 前墙 → '+(target.serveWall?'右':'左')+'侧墙':'发球 · 对角直发':kind+'  ·  '+aimText;
+  call.style.color=x||y?'#fff280':ice;
  }
  if(incoming&&!g.o.watch&&!g.armed){
   const k=touchHeld||g.buf?.kind,q=g.warning(p,k||'drop');
